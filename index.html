@@ -98,6 +98,8 @@ body {
 .dados-corpo { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; scrollbar-color: var(--linha) transparent; }
 .cartao { border: 1px solid var(--linha); background: rgba(8, 30, 74, .5); padding: 11px 12px; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start; }
 .cartao.destaque { border-color: var(--ciano); box-shadow: 0 0 0 1px var(--ciano), 0 0 26px rgba(125, 211, 252, .45); }
+.cartao.resposta { grid-template-columns: 1fr; }
+.cartao.resposta .s { font-family: "Segoe UI", system-ui, sans-serif; font-size: 15px; color: #f0f7ff; line-height: 1.45; overflow-wrap: anywhere; }
 .cartao .n { grid-row: span 3; font-size: 18px; color: var(--ciano); font-variant-numeric: tabular-nums; min-width: 52px; }
 .cartao .n small { display: block; font-size: 9px; letter-spacing: .16em; color: var(--texto-fraco); margin-top: 2px; }
 .cartao .t { font-family: "Segoe UI", system-ui, sans-serif; font-size: 14px; letter-spacing: 0; color: #f0f7ff; line-height: 1.35; overflow-wrap: anywhere; }
@@ -150,7 +152,7 @@ body.com-dados .lado.direito { visibility: hidden; }
       <li><span>CONEXÃO</span><b id="s-conexao">DESLIGADA</b></li>
       <li><span>MICROFONE</span><b id="s-mic">—</b></li>
       <li><span>VOZ</span><b>NAYARA</b></li>
-      <li><span>MODO</span><b>SÓ CONSULTA</b></li>
+      <li><span>MODO</span><b>LANA COMPLETA</b></li>
       <li><span>SESSÃO</span><b id="s-tempo">00:00</b></li>
     </ul>
   </section>
@@ -339,10 +341,29 @@ body.com-dados .lado.direito { visibility: hidden; }
     var cartoes = (d.contatos || []).map(function (c) { return cartaoBase('☎', '', c.nome || '', [c.telefone, (c.tipo || '') + (c.contexto ? ' · ' + c.contexto : ''), c.detalhe]); });
     abrirPainel('CONTATOS', cartoes, d.obs || 'Nenhum contato encontrado.');
   }
+  /* 29/11/2026: a voz passa pelo cérebro (ferramenta falar_com_lana). A tela mostra o texto da resposta e os links que vierem nele. */
+  var ultimosLinks = [];
+  function mostrarResposta(d) {
+    var txt = String((d && (d.resposta || d.texto)) || '').trim();
+    if (!txt) return;
+    var achados = txt.match(/https?:\/\/[^\s<>()"']+/gi) || [];
+    ultimosLinks = [];
+    achados.forEach(function (u) { u = u.replace(/[.,;:!?]+$/, ''); if (linkSeguro(u) && ultimosLinks.indexOf(u) < 0) ultimosLinks.push(u); });
+    var cartoes = [];
+    var c = el('article', 'cartao resposta');
+    txt.split(String.fromCharCode(10)).forEach(function (linha) { if (linha.trim()) c.appendChild(el('div', 's', linha)); });
+    cartoes.push(c);
+    ultimosLinks.forEach(function (u, i) {
+      var dominio = (u.split('/')[2] || '').replace(/^www\./, '');
+      cartoes.push(cartaoBase(String(i + 1), 'LINK', dominio || 'Link', [botao('ABRIR LINK', u)]));
+    });
+    abrirPainel('LANA DISSE', cartoes, '');
+  }
   function aoResultadoDeFerramenta(p) {
     if (!p || p.is_error || !p.full_tool_result) return;
-    var d; try { d = JSON.parse(p.full_tool_result); if (typeof d === 'string') d = JSON.parse(d); } catch (e) { return; }
+    var d; try { d = JSON.parse(p.full_tool_result); if (typeof d === 'string') d = JSON.parse(d); } catch (e) { if (p.tool_name === 'falar_com_lana') mostrarResposta({ resposta: String(p.full_tool_result) }); return; }
     if (!d || d.ok === false) return;
+    if (p.tool_name === 'falar_com_lana') { mostrarResposta(d); return; }
     if (p.tool_name === 'consultar_agenda') mostrarAgenda(d);
     else if (p.tool_name === 'buscar_produto') mostrarOfertas(d);
     else if (p.tool_name === 'consultar_pendencias') mostrarPendencias(d);
@@ -353,14 +374,18 @@ body.com-dados .lado.direito { visibility: hidden; }
   function abrirNaTela(a) {
     a = a || {};
     var n = Math.max(1, parseInt(a.numero, 10) || 1) - 1; var url = '', cartoes = $('dados-corpo').querySelectorAll('.cartao');
-    if (a.o_que === 'oferta') { if (!ultimasOfertas[n]) return 'Não há oferta com esse número na tela.'; url = linkSeguro(ultimasOfertas[n].link); }
+    if (a.o_que === 'oferta' || a.o_que === 'link') {
+      if (ultimosLinks.length) { if (!ultimosLinks[n]) return 'Não há link com esse número na tela.'; url = ultimosLinks[n]; }
+      else { if (!ultimasOfertas[n]) return 'Não há oferta com esse número na tela.'; url = linkSeguro(ultimasOfertas[n].link); }
+    }
     else if (a.o_que === 'mapa') { var lugar = a.endereco || (ultimaAgenda[n] && ultimaAgenda[n].local) || ''; if (!lugar) return 'Não tenho endereço para abrir.'; url = mapaDe(lugar); }
     else if (a.o_que === 'fechar') { fecharPainel(); return 'Painel fechado.'; }
     if (!url) return 'Não tenho o que abrir.';
     cartoes.forEach(function (c) { c.classList.remove('destaque'); });
-    if (!a.endereco && cartoes[n]) { cartoes[n].classList.add('destaque'); cartoes[n].scrollIntoView({ block: 'nearest' }); }
+    var alvo = ultimosLinks.length ? $('dados-corpo').querySelectorAll('.cartao')[n + 1] : cartoes[n];
+    if (!a.endereco && alvo) { alvo.classList.add('destaque'); alvo.scrollIntoView({ block: 'nearest' }); }
     try { window.open(url, '_blank', 'noopener'); } catch (e) {}
-    return 'Pedi ao navegador para abrir em outra aba. Se não abrir, o cartão está destacado na tela para o Sr. Ricardo clicar.';
+    return 'Pedi ao navegador para abrir em outra aba. Se não abrir, o cartão está destacado na tela para o Ricardo clicar.';
   }
 
   /* ---------- sessão: no PC pede ao programa local; no celular pede direto ao n8n com a chave do aparelho ---------- */
@@ -506,7 +531,7 @@ body.com-dados .lado.direito { visibility: hidden; }
   /* ---------- modo demonstração (sem conexão) ---------- */
   var demoT = 0;
   function demoLigar() {
-    var falas = ['Sr. Ricardo, hoje são três compromissos, todos na loja da Estrada do Galeão.', 'O primeiro é com o Glauber, às nove da manhã.', 'Quer que eu mande os links no seu WhatsApp?'];
+    var falas = ['Ricardo, hoje são três compromissos, todos na loja da Estrada do Galeão.', 'O primeiro é com o Glauber, às nove da manhã.', 'Quer que eu mande os links no seu WhatsApp?'];
     var i = 0;
     inicioSessao = Date.now(); $('s-mic').textContent = 'LIGADO';
     conv = { demo: true, endSession: function () {}, sendUserMessage: function () {}, sendUserActivity: function () {} };
@@ -517,6 +542,7 @@ body.com-dados .lado.direito { visibility: hidden; }
     };
     passo(); demoT = setInterval(passo, 3500);
     var qual = params.get('cartoes');
+    if (qual === 'resposta') aoResultadoDeFerramenta({ tool_name: 'falar_com_lana', full_tool_result: JSON.stringify({ resposta: 'Amanhã você tem três compromissos: Glauber às 9h, Lucas às 10h e Vanessa da Cimed às 14h, todos na loja da Ilha.' + String.fromCharCode(10) + 'A oferta da fralda que eu achei está aqui: https://example.com/fralda-huggies-xg' }) });
     if (qual === 'agenda') aoResultadoDeFerramenta({ tool_name: 'consultar_agenda', full_tool_result: JSON.stringify({ ok: true, periodo: 'hoje', compromissos: [{ titulo: 'Glauber — Reunião com o Ricardinho', dia: 'quinta 26/11', inicio: '09:00', fim: '10:00', local: 'Estrada do Galeão, 1401, loja B, Ilha do Governador' }, { titulo: 'Lucas Guimarães — Reunião', dia: 'quinta 26/11', inicio: '10:00', fim: '11:00', local: 'Estrada do Galeão, 1401, loja B, Ilha do Governador' }, { titulo: 'Vanessa Cimed — Atendimento', dia: 'quinta 26/11', inicio: '14:00', fim: '15:00', local: 'Estrada do Galeão, 1401, loja B' }] }) });
     if (qual === 'ofertas') { aoResultadoDeFerramenta({ tool_name: 'buscar_produto', full_tool_result: JSON.stringify({ ok: true, produto_procurado: 'fralda huggies xg', ofertas: [{ loja: 'Mercado Livre', produto: 'Fralda Huggies Supreme Care XG 56 unidades', preco: 67.99, quantidade: 56, preco_por_unidade: 1.21, dentro_do_teto: true, link: 'https://example.com/a' }, { loja: 'Efácil', produto: 'Fralda Huggies Supreme Care XG 198 unidades', preco: 247.9, quantidade: 198, preco_por_unidade: 1.25, dentro_do_teto: true, link: 'https://example.com/b' }, { loja: 'Drogasil', produto: 'Fralda Huggies Tripla Proteção XG 30 unidades', preco: 49.9, quantidade: 30, preco_por_unidade: 1.66, dentro_do_teto: false, link: 'https://example.com/c' }] }) }); abrirNaTela({ o_que: 'nada' }); $('dados-corpo').querySelectorAll('.cartao')[0].classList.add('destaque'); }
   }
