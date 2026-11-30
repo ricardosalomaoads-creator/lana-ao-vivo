@@ -120,6 +120,9 @@ body {
 .dados .codigo { margin: 0; padding: 10px; border: 1px dashed var(--linha-forte); font-size: 12px; line-height: 1.6; color: var(--ciano); overflow-wrap: anywhere; user-select: all; }
 .dados .copiar { align-self: flex-start; background: var(--azul); border: 1px solid var(--amarelo); color: #fff; font: inherit; font-size: 10px; letter-spacing: .24em; padding: 12px 16px; cursor: pointer; }
 .dados .vazio { color: var(--texto-fraco); font-size: 12px; padding: 8px 2px; }
+.cartao.mapa { grid-template-columns: 1fr; gap: 10px; }
+.mapa-quadro { width: 100%; height: 260px; border: 1px solid var(--linha); border-radius: 12px; background: #0a2540; display: block; }
+.cartao a.mapa-botao { justify-self: stretch; text-align: center; font-size: 12px; letter-spacing: .22em; padding: 14px 12px; background: var(--azul); color: #fff; border: 1px solid var(--amarelo); box-shadow: inset 0 -3px 0 var(--amarelo); }
 body.com-dados .lado.direito { visibility: hidden; }
 @media (min-width: 1101px) { body.com-dados .centro { right: 460px; } }
 
@@ -150,6 +153,7 @@ body.fone-ligado .rosto { cursor: pointer; }
   .topo { left: 28px; right: 28px; }
 }
 @media (max-width: 560px) {
+  .mapa-quadro { height: 220px; }
   #data { display: none; }
   .marca { gap: 10px; }
   .marca-selo { height: 40px; }
@@ -461,16 +465,32 @@ body.fone-ligado .rosto { cursor: pointer; }
     });
     abrirPainel('LANA DISSE', cartoes, '');
   }
+  /* 29/11/2026 noite: a ferramenta do cérebro pode ser a cópia falar_com_lana_espera_longa (ramo de teste do agente) */
+  function ehCerebro(nome) { return String(nome || '').indexOf('falar_com_lana') === 0; }
   function aoResultadoDeFerramenta(p) {
     if (!p || p.is_error || !p.full_tool_result) return;
-    var d; try { d = JSON.parse(p.full_tool_result); if (typeof d === 'string') d = JSON.parse(d); } catch (e) { if (p.tool_name === 'falar_com_lana') mostrarResposta({ resposta: String(p.full_tool_result) }); return; }
+    var d; try { d = JSON.parse(p.full_tool_result); if (typeof d === 'string') d = JSON.parse(d); } catch (e) { if (ehCerebro(p.tool_name)) mostrarResposta({ resposta: String(p.full_tool_result) }); return; }
     if (!d || d.ok === false) return;
-    if (p.tool_name === 'falar_com_lana') { mostrarResposta(d); return; }
+    if (ehCerebro(p.tool_name)) { mostrarResposta(d); return; }
     if (p.tool_name === 'consultar_agenda') mostrarAgenda(d);
     else if (p.tool_name === 'buscar_produto') mostrarOfertas(d);
     else if (p.tool_name === 'consultar_pendencias') mostrarPendencias(d);
     else if (p.tool_name === 'procurar_contato') mostrarContatos(d);
     registrar('SISTEMA', 'Consulta: ' + String(p.tool_name || '').replace(/_/g, ' '));
+  }
+  /* 29/11/2026 noite: mapa dentro da tela (o navegador bloqueia aba nova que não vem de um toque) */
+  function rotaDe(local) { return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(String(local || '')); }
+  function mostrarMapa(lugar) {
+    var c = el('article', 'cartao mapa');
+    c.appendChild(el('div', 't', lugar));
+    var f = document.createElement('iframe');
+    f.className = 'mapa-quadro'; f.title = 'Mapa de ' + lugar; f.loading = 'lazy';
+    f.referrerPolicy = 'no-referrer-when-downgrade'; f.setAttribute('allowfullscreen', '');
+    f.src = 'https://www.google.com/maps?q=' + encodeURIComponent(lugar) + '&output=embed';
+    c.appendChild(f);
+    var b = botao('ABRIR NO GOOGLE MAPS', rotaDe(lugar)); b.className = 'mapa-botao'; c.appendChild(b);
+    abrirPainel('MAPA', [c], '');
+    registrar('SISTEMA', 'Mapa na tela: ' + lugar);
   }
   /* ferramenta de tela: a Lana pede para abrir uma oferta ou um mapa */
   function abrirNaTela(a) {
@@ -480,7 +500,7 @@ body.fone-ligado .rosto { cursor: pointer; }
       if (ultimosLinks.length) { if (!ultimosLinks[n]) return 'Não há link com esse número na tela.'; url = ultimosLinks[n]; }
       else { if (!ultimasOfertas[n]) return 'Não há oferta com esse número na tela.'; url = linkSeguro(ultimasOfertas[n].link); }
     }
-    else if (a.o_que === 'mapa') { var lugar = a.endereco || (ultimaAgenda[n] && ultimaAgenda[n].local) || ''; if (!lugar) return 'Não tenho endereço para abrir.'; url = mapaDe(lugar); }
+    else if (a.o_que === 'mapa') { var lugar = a.endereco || (ultimaAgenda[n] && ultimaAgenda[n].local) || ''; if (!lugar) return 'Não tenho endereço para abrir.'; mostrarMapa(lugar); return 'Mostrei o mapa de ' + lugar + ' na tela. Se quiser a rota no Google Maps, é só tocar no botão.'; }
     else if (a.o_que === 'fechar') { fecharPainel(); return 'Painel fechado.'; }
     if (!url) return 'Não tenho o que abrir.';
     cartoes.forEach(function (c) { c.classList.remove('destaque'); });
@@ -686,6 +706,7 @@ body.fone-ligado .rosto { cursor: pointer; }
     var qual = params.get('cartoes');
     if (qual === 'resposta') aoResultadoDeFerramenta({ tool_name: 'falar_com_lana', full_tool_result: JSON.stringify({ resposta: 'Amanhã você tem três compromissos: Glauber às 9h, Lucas às 10h e Vanessa da Cimed às 14h, todos na loja da Ilha.' + String.fromCharCode(10) + 'A oferta da fralda que eu achei está aqui: https://example.com/fralda-huggies-xg' }) });
     if (qual === 'agenda') aoResultadoDeFerramenta({ tool_name: 'consultar_agenda', full_tool_result: JSON.stringify({ ok: true, periodo: 'hoje', compromissos: [{ titulo: 'Glauber — Reunião com o Ricardinho', dia: 'quinta 26/11', inicio: '09:00', fim: '10:00', local: 'Estrada do Galeão, 1401, loja B, Ilha do Governador' }, { titulo: 'Lucas Guimarães — Reunião', dia: 'quinta 26/11', inicio: '10:00', fim: '11:00', local: 'Estrada do Galeão, 1401, loja B, Ilha do Governador' }, { titulo: 'Vanessa Cimed — Atendimento', dia: 'quinta 26/11', inicio: '14:00', fim: '15:00', local: 'Estrada do Galeão, 1401, loja B' }] }) });
+    if (qual === 'mapa') abrirNaTela({ o_que: 'mapa', endereco: 'Estrada do Galeão, 1401, Ilha do Governador' });
     if (qual === 'ofertas') { aoResultadoDeFerramenta({ tool_name: 'buscar_produto', full_tool_result: JSON.stringify({ ok: true, produto_procurado: 'fralda huggies xg', ofertas: [{ loja: 'Mercado Livre', produto: 'Fralda Huggies Supreme Care XG 56 unidades', preco: 67.99, quantidade: 56, preco_por_unidade: 1.21, dentro_do_teto: true, link: 'https://example.com/a' }, { loja: 'Efácil', produto: 'Fralda Huggies Supreme Care XG 198 unidades', preco: 247.9, quantidade: 198, preco_por_unidade: 1.25, dentro_do_teto: true, link: 'https://example.com/b' }, { loja: 'Drogasil', produto: 'Fralda Huggies Tripla Proteção XG 30 unidades', preco: 49.9, quantidade: 30, preco_por_unidade: 1.66, dentro_do_teto: false, link: 'https://example.com/c' }] }) }); abrirNaTela({ o_que: 'nada' }); $('dados-corpo').querySelectorAll('.cartao')[0].classList.add('destaque'); }
   }
 
